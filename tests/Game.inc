@@ -14,7 +14,10 @@ void exercise(Ptr pc) {
     static unsigned phase = 0;
     static bool testKit = GetFileAttributesA("Data\\HolsterKitQA.flag") != INVALID_FILE_ATTRIBUTES;
     static bool testFlare = GetFileAttributesA("Data\\HolsterFlareQA.flag") != INVALID_FILE_ATTRIBUTES;
-    static void *countFlares{};
+    static bool paired = GetFileAttributesA("Data\\HolsterPairQA.flag") != INVALID_FILE_ATTRIBUTES;
+    static const bool loose = GetFileAttributesA("Data\\HolsterLooseFlareQA.flag") != INVALID_FILE_ATTRIBUTES;
+    static Ptr canteen{};
+    static void *countFlares{}, *canteenDrawn{};
     static int slot = -1;
     static DWORD generation{};
     static void *equipped{};
@@ -54,8 +57,32 @@ void exercise(Ptr pc) {
             }
         if (slot < 0)
             return fail("TEST FAIL needs free lab slot");
-        bool wrote = fn<bool(__cdecl *)(Ptr, Ptr, int)>(0x146ae0)(pc, grenade, slot);
-        if (!wrote || !fn<Resolve>(0x6929)(pc, slot, &original) || original.form != grenade)
+        Ptr mainItem = grenade;
+        if (paired) {
+            auto setup = scripts->compile(R"(ref tool
+begin Function {}
+ let tool := GetFormFromMod "TTWVRPhysicalCanteen.esp" "800"
+ if eval !tool
+  return
+ endif
+ if player.GetItemCount PreordVaultCanteen == 0
+  player.AddItem PreordVaultCanteen 1 1
+ endif
+ if player.GetItemCount tool == 0
+  player.AddItem tool 1 1
+ endif
+ SetFunctionValue tool
+end)");
+            canteenDrawn = scripts->compile(
+                "ref tool\nbegin Function {tool}\n SetFunctionValue (player.GetEquipped tool && player.IsWeaponOut)\nend");
+            auto v = call(setup);
+            if (v.type != 2 || !canteenDrawn || !v.form)
+                return fail("TEST FAIL canteen missing");
+            canteen = v.form;
+            mainItem = canteen;
+        }
+        bool wrote = fn<bool(__cdecl *)(Ptr, Ptr, int)>(0x146ae0)(pc, mainItem, slot);
+        if (!wrote || !fn<Resolve>(0x6929)(pc, slot, &original) || original.form != mainItem)
             return fail("TEST FAIL native primary");
         if (!bind(slot, mine))
             return fail("TEST FAIL alternate bind");
@@ -66,7 +93,7 @@ void exercise(Ptr pc) {
             call(stock);
             if (!kitToken || call(assign, slot + 1).number != slot + 1)
                 return fail("TEST FAIL real kit assignment");
-            if (bind(slot, grenade) || alternateAllowed(slot) || forms[slot] != mine)
+            if (bind(slot, mainItem) || alternateAllowed(slot) || forms[slot] != mine)
                 return fail("TEST FAIL reserved assignment");
             for (int h = 0; h < 2; ++h) {
                 pulls[h] = {slot, true};
@@ -82,9 +109,9 @@ void exercise(Ptr pc) {
                 return fail("TEST FAIL move kit");
             updateKitSlot();
             if (!alternateAllowed(slot) || alternateAllowed(moved) || forms[slot] != mine ||
-                bind(moved, grenade) || bind(slot, kitToken) || bind(slot, lookup(0x0a)))
+                bind(moved, mainItem) || bind(slot, kitToken) || bind(slot, lookup(0x0a)))
                 return fail("TEST FAIL moved reservation");
-            if (!fn<bool(__cdecl *)(Ptr, Ptr, int)>(0x146ae0)(pc, grenade, slot))
+            if (!fn<bool(__cdecl *)(Ptr, Ptr, int)>(0x146ae0)(pc, mainItem, slot))
                 return fail("TEST FAIL restore primary");
             log("TEST kit reserved and moved", moved, at<unsigned>(kitToken, 12));
         }
@@ -93,7 +120,7 @@ void exercise(Ptr pc) {
             SlotItem a{}, p{};
             if (!resolve(h, pc, slot, &a) || a.form != mine || !a.weapon || a.count < 1)
                 return fail("TEST FAIL mine inventory resolver");
-            if (!resolve(1 - h, pc, slot, &p) || p.form != grenade)
+            if (!resolve(1 - h, pc, slot, &p) || p.form != mainItem)
                 return fail("TEST FAIL primary isolation");
             pulls[h] = {};
         }
@@ -137,7 +164,64 @@ void exercise(Ptr pc) {
                 drew = true;
                 log("TEST FLARE HELD", slot);
             }
-            if (drew && stock == baseline) {
+            static bool returned = false;
+            if (paired && drew && stock == baseline && !returned) {
+                returned = true;
+                log("TEST FLARE RETURNED", slot);
+            }
+            static bool looseReady = false;
+            if (loose && returned && !looseReady && stock == 0) {
+                static auto stage = scripts->compile(R"(int x
+int y
+int z
+ref flare
+int n
+begin Function {x y z}
+ if eval !(player.AuxVarGetFlt "_AHPlaceTestFlare")
+  return
+ endif
+ let n := (player.AuxVarSize "_FieldLightsWorld1") - 1
+ if n < 0
+  return
+ endif
+ let flare := player.AuxVarGetRef "_FieldLightsWorld1" n
+ if eval !flare
+  return
+ endif
+ flare.SetCollProp "FieldLight" 8 5
+ flare.SetAngleEx 0 0 0
+ flare.SetPosEx (x / 16.0) (y / 16.0) (z / 16.0)
+ SetFunctionValue flare
+end)");
+                float point[3]{}, rotation[9]{};
+                using Pose = bool(__thiscall *)(Ptr, int, int, float *, float *);
+                if (fn<int(__cdecl *)(Ptr,int)>(0x23cbd0)(pc,1) == slot &&
+                    fn<Pose>(0x84d1b0)(host+0x1f8cbe0,1,0,point,rotation)) {
+                    auto staged = call(stage, int(point[0]*16), int(point[1]*16), int(point[2]*16));
+                    if (staged.type == 2 && staged.form) {
+                        looseReady = true;
+                        log("TEST LOOSE FLARE AT HOLSTER", slot, at<unsigned>(staged.form,12));
+                    }
+                }
+            }
+            if (paired && !loose && returned && stock != baseline)
+                return fail("TEST FAIL plain grip consumed flare");
+            static DWORD drawnSince{};
+            if (paired && returned && (!loose || looseReady) && call(canteenDrawn, canteen).number == 1 &&
+                at<int>(host, 0x1243fcc + 4) == slot) {
+                if (!drawnSince)
+                    drawnSince = GetTickCount();
+                if (GetTickCount() - drawnSince < 650)
+                    return;
+                SlotItem primary{};
+                if (!fn<Resolve>(0x6929)(pc, slot, &primary) || primary.form != canteen || forms[slot] != flareToken)
+                    return fail("TEST FAIL paired assignments changed");
+                log("TEST PASS canteen main drawn and flare alt drawn and returned", slot, at<unsigned>(canteen, 12));
+                phase = 2;
+                return;
+            }
+            drawnSince = 0;
+            if (!paired && drew && stock == baseline) {
                 log("TEST PASS flare draw and stow", slot);
                 phase = 2;
                 return;

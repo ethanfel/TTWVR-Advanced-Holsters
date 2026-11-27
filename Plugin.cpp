@@ -54,12 +54,12 @@ std::atomic<bool> ready{};
 std::array<Ptr, 8> forms{}; // Game-thread records only. Never retain an inventory stack across frames.
 std::array<std::atomic<unsigned>, 8> publishedForms{};
 std::array<void *, 8> readers{}, writers{}, erasers{};
-void *modeQuery{}, *flareQuery{};
+void *modeQuery{}, *flareQuery{}, *canteenQuery{};
 void *kitQuery{}, *kitSlotQuery{};
 Ptr kitToken{};
 std::atomic<int> kitSlot{-1};
 unsigned revision{};
-Ptr flareToken{};
+Ptr flareToken{}, canteenTool{};
 using FlareProvider = bool(__cdecl *)();
 FlareProvider flareProvider{};
 void log(const char *msg, int slot = -1, unsigned form = 0) {
@@ -165,6 +165,11 @@ bool compileScripts() {
     flareQuery =
         scripts->compile("begin Function {}\n if IsModLoaded \"TTWVRFieldLights.esp\"\n  SetFunctionValue "
                          "(GetFormFromMod \"TTWVRFieldLights.esp\" \"809\")\n endif\nend");
+    canteenQuery = scripts->compile(R"(begin Function {}
+ if IsModLoaded "TTWVRPhysicalCanteen.esp"
+  SetFunctionValue (GetFormFromMod "TTWVRPhysicalCanteen.esp" "800")
+ endif
+end)");
     kitQuery = scripts->compile("begin Function {}\n if IsModLoaded \"TTWVRLockKit.esp\"\n  SetFunctionValue "
                                 "(GetFormFromMod \"TTWVRLockKit.esp\" \"800\")\n endif\nend");
     // Physical Lockpicking represents the bobby pin by this hidden favorite.
@@ -181,7 +186,7 @@ begin Function {token}
   let slot += 1
  loop
 end)");
-    return modeQuery && flareQuery && kitQuery && kitSlotQuery;
+    return modeQuery && flareQuery && canteenQuery && kitQuery && kitSlotQuery;
 }
 void refresh() {
     for (unsigned i = 0; i < forms.size(); ++i) {
@@ -192,6 +197,8 @@ void refresh() {
     auto kit = call(kitQuery);
     kitToken = kit.type == 2 ? kit.form : nullptr;
     updateKitSlot();
+    auto tool = call(canteenQuery);
+    canteenTool = tool.type == 2 ? tool.form : nullptr;
     auto v = call(flareQuery);
     flareToken = v.type == 2 ? v.form : nullptr;
     auto fl = GetModuleHandleW(L"TTWVRFieldLights.dll");
@@ -316,7 +323,18 @@ bool resolve(int hand, Ptr pc, int slot, SlotItem *out) {
         return altResolve(pc, slot, out);
     return fn<Resolve>(0x6929)(pc, slot, out);
 }
-bool __cdecl early(Ptr pc, int slot, SlotItem *out) { return resolve(candidateHand, pc, slot, out); }
+bool __cdecl early(Ptr pc, int slot, SlotItem *out) {
+    if (!resolve(candidateHand, pc, slot, out))
+        return false;
+    // This call only previews a weapon by equipping it inside the holster.
+    // The canteen can finish that animation before a slow pull crosses the rim,
+    // causing TTWVR to classify the drawing hand as already occupied.
+    if (ready && alternateAllowed(slot) && forms[slot] && canteenTool && out->form == canteenTool) {
+        *out = {};
+        return false;
+    }
+    return true;
+}
 bool __cdecl scoped(Ptr pc, int slot, SlotItem *out) { return resolve(scope, pc, slot, out); }
 int __cdecl candidate(float x, float y, float z, float *distance, float tolerance, int h) {
     int slot = fn<Nearby>(0x23cab0)(x, y, z, distance, tolerance, h);
@@ -588,6 +606,7 @@ void reset() {
     pulls[0] = {};
     pulls[1] = {};
     flareToken = nullptr;
+    canteenTool = nullptr;
     kitToken = nullptr;
     kitSlot = -1;
     for (auto &id : publishedForms)
@@ -628,7 +647,7 @@ void __cdecl message(Message *m) {
     if (!attempted) {
         attempted = true;
         installed = inputs && compileScripts() && install();
-        log(installed ? "ready 1.1.8-r3" : "inactive (host or script mismatch)");
+        log(installed ? "ready 1.1.8-r4" : "inactive (host or script mismatch)");
     }
     if (!installed)
         return;
@@ -687,7 +706,7 @@ extern "C" __declspec(dllexport) int AdvancedHolsterFormV1(int hand, int slot) {
 extern "C" __declspec(dllexport) bool NVSEPlugin_Query(const NVSE *n, Info *info) {
     if (!n || !info)
         return false;
-    *info = {1, "TTWVR Advanced Holsters", 1010803};
+    *info = {1, "TTWVR Advanced Holsters", 1010804};
     return !n->editor && n->runtime == 0x040020d0;
 }
 extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSE *n) {
