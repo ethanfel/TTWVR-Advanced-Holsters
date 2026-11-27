@@ -10,7 +10,7 @@ test: $(DLL)
 	./build/test-controls
 package: test
 	cp -r Data/. build/
-	cd build && zip -q -FS TTWVR-Advanced-Holsters-1.1.8-r6.zip meta.ini NVSE/Plugins/TTWVRAdvancedHolsters.dll NVSE/Plugins/TTWVRAdvancedHolsters.ini
+	cd build && zip -q -FS TTWVR-Advanced-Holsters-1.1.8-r5.zip meta.ini NVSE/Plugins/TTWVRAdvancedHolsters.dll NVSE/Plugins/TTWVRAdvancedHolsters.ini
 .PHONY: all test package
 
 build/lab.dll: Plugin.cpp Controls.h tests/Game.inc
