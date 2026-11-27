@@ -235,10 +235,12 @@ template <int Backend> struct Input {
             touches[1] = {};
         }
         stamp = now;
-        int entered[2];
+        // OpenXR honors duration. OpenVR only accepts a short legacy pulse per call.
+        constexpr unsigned refreshMs = Backend == 0 ? 32 : 5;
+        int pulseSlots[2];
         for (int h = 0; h < 2; ++h) {
             bool valid = ok && frame && frame[0x12c] && frame[0x5c + h * 64] && frame[0x5d + h * 64];
-            entered[h] = touches[h].poll(valid && ready, now);
+            pulseSlots[h] = touches[h].poll(valid && ready, now, refreshMs);
             auto nearTime = hovering[h].load();
             hands[h].sample(valid, at<float>(frame, 0x110 + 4 * h), at<float>(frame, 0x118 + 4 * h),
                             ready && nearTime && now - nearTime < 150);
@@ -247,10 +249,10 @@ template <int Backend> struct Input {
         }
         guard.unlock();
         for (int h = 0; h < 2; ++h) {
-            if (entered[h] >= 0 && pulse && touchStrength > 0.f) {
-                pulse(self, h != 0, touchStrength, .045f);
+            if (pulseSlots[h] >= 0 && pulse && touchStrength > 0.f) {
+                pulse(self, h != 0, touchStrength, .075f);
 #ifdef HOLSTER_GAME_TEST
-                log(h ? "TEST touch pulse right" : "TEST touch pulse left", entered[h]);
+                log(h ? "TEST touch pulse right" : "TEST touch pulse left", pulseSlots[h]);
 #endif
             }
         }
@@ -673,7 +675,7 @@ void __cdecl message(Message *m) {
     if (!attempted) {
         attempted = true;
         installed = inputs && compileScripts() && install();
-        log(installed ? "ready 1.1.8-r5" : "inactive (host or script mismatch)");
+        log(installed ? "ready 1.1.8-r6" : "inactive (host or script mismatch)");
     }
     if (!installed)
         return;
@@ -740,7 +742,7 @@ extern "C" __declspec(dllexport) int AdvancedHolsterFormV1(int hand, int slot) {
 extern "C" __declspec(dllexport) bool NVSEPlugin_Query(const NVSE *n, Info *info) {
     if (!n || !info)
         return false;
-    *info = {1, "TTWVR Advanced Holsters", 1010805};
+    *info = {1, "TTWVR Advanced Holsters", 1010806};
     return !n->editor && n->runtime == 0x040020d0;
 }
 extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSE *n) {

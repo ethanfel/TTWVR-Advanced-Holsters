@@ -3,31 +3,29 @@
 #include <cstdint>
 
 namespace holsters {
-// The game thread locates the holster. The controller poll delivers each entry once.
+// Refresh short, self-expiring haptics only while this hand has fresh contact.
 struct Touch {
-    int slot = -1, latched = -1, candidate = -1;
-    std::uint32_t sampled{}, changed{};
+    int slot = -1;
+    std::uint32_t sampled{}, lastPulse{};
+    bool vibrating{};
 
     void locate(int nearest, std::uint32_t now) {
         slot = nearest;
         sampled = now;
     }
-    int poll(bool tracked, std::uint32_t now) {
+    int poll(bool tracked, std::uint32_t now, std::uint32_t interval) {
         if (!tracked || now - sampled >= 150) {
             *this = {};
             return -1;
         }
-        if (slot != candidate) {
-            candidate = slot;
-            changed = now;
+        if (slot < 0) {
+            vibrating = false;
+            return -1;
         }
-        if (slot == latched)
+        if (vibrating && now - lastPulse < interval)
             return -1;
-        // First contact is immediate. Brief exits and flicker between overlapping
-        // holsters should not produce extra taps.
-        if (latched >= 0 && now - changed < (slot < 0 ? 100u : 55u))
-            return -1;
-        latched = slot;
+        vibrating = true;
+        lastPulse = now;
         return slot;
     }
 };

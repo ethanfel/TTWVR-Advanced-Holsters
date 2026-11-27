@@ -3,21 +3,31 @@
 #include <initializer_list>
 int main() {
     holsters::Touch touch[2];
-    auto sample = [&](int h, int slot, unsigned now, bool valid = true) {
-        touch[h].locate(slot, now);
-        return touch[h].poll(valid, now);
+    constexpr unsigned interval = 32;
+    auto sample = [&](int hand, int slot, unsigned now) {
+        touch[hand].locate(slot, now);
+        return touch[hand].poll(true, now, interval);
     };
     assert(sample(0, 7, 10) == 7 && sample(1, -1, 10) == -1);
-    assert(sample(0, 7, 50) == -1 && sample(1, 7, 50) == 7);
-    assert(sample(0, -1, 80) == -1 && sample(0, 7, 110) == -1);
-    assert(sample(0, 2, 140) == -1 && sample(0, 7, 175) == -1);
-    assert(sample(0, 2, 200) == -1 && sample(0, 2, 260) == 2);
-    assert(sample(0, -1, 300) == -1 && sample(0, -1, 405) == -1);
-    assert(sample(0, 2, 410) == 2 && sample(0, 2, 450) == -1);
-    assert(touch[0].poll(true, 620) == -1); // stale location
-    assert(touch[0].poll(true, 630) == -1 && sample(0, 2, 640) == 2);
-    assert(sample(1, 7, 650, false) == -1 && touch[1].poll(true, 651) == -1);
-    assert(sample(1, 7, 660) == 7);
+    assert(sample(0, 7, 20) == -1 && sample(1, 3, 20) == 3);
+    for (unsigned now = 42; now <= 1002; now += interval) {
+        assert(sample(0, 7, now) == 7);
+        assert(sample(0, 7, now + 1) == -1);
+        assert(sample(1, -1, now) == -1);
+    }
+    assert(sample(0, 4, 1010) == -1 && sample(0, 4, 1034) == 4);
+    assert(sample(0, -1, 1035) == -1 && sample(0, 4, 1036) == 4);
+    assert(touch[0].poll(false, 1037, interval) == -1);
+    assert(touch[0].poll(true, 1080, interval) == -1);
+    assert(sample(0, 4, 1081) == 4);
+    assert(touch[0].poll(true, 1231, interval) == -1);
+    assert(touch[0].poll(true, 1270, interval) == -1);
+    // The legacy backend can refresh rapidly, including across a tick-count wrap.
+    holsters::Touch legacy;
+    legacy.locate(2, 0xfffffffd);
+    assert(legacy.poll(true, 0xfffffffd, 5) == 2);
+    assert(legacy.poll(true, 0, 5) == -1);
+    assert(legacy.poll(true, 2, 5) == 2);
     for (int drawing : {0, 1}) {
         holsters::Hand hands[2];
         auto &h = hands[drawing];
