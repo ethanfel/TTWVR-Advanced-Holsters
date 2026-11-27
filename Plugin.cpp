@@ -209,6 +209,8 @@ void refresh() {
 
 std::mutex inputMutex;
 holsters::Hand hands[2];
+holsters::Touch touches[2];
+float touchStrength = .65f;
 DWORD stamp{};
 std::atomic<DWORD> hovering[2]{};
 bool raw(int hand, bool bank) {
@@ -218,24 +220,39 @@ bool raw(int hand, bool bank) {
 }
 bool menuModifier() { return ready && (raw(0, false) || raw(1, false)); }
 using Poll = bool(__thiscall *)(void *, Ptr);
+using Pulse = void(__thiscall *)(void *, bool, float, float);
 template <int Backend> struct Input {
     static inline Poll next;
+    static inline Pulse pulse;
     static bool __fastcall poll(void *self, void *, Ptr frame) {
         bool ok = next(self, frame);
-        std::lock_guard guard(inputMutex);
+        std::unique_lock guard(inputMutex);
         DWORD now = GetTickCount();
         if (now - stamp >= 250) {
             hands[0] = {};
             hands[1] = {};
+            touches[0] = {};
+            touches[1] = {};
         }
         stamp = now;
+        int entered[2];
         for (int h = 0; h < 2; ++h) {
             bool valid = ok && frame && frame[0x12c] && frame[0x5c + h * 64] && frame[0x5d + h * 64];
+            entered[h] = touches[h].poll(valid && ready, now);
             auto nearTime = hovering[h].load();
             hands[h].sample(valid, at<float>(frame, 0x110 + 4 * h), at<float>(frame, 0x118 + 4 * h),
                             ready && nearTime && now - nearTime < 150);
             if (valid && ready && hands[h].mute)
                 std::memset(frame + 0x110 + 4 * h, 0, 4);
+        }
+        guard.unlock();
+        for (int h = 0; h < 2; ++h) {
+            if (entered[h] >= 0 && pulse && touchStrength > 0.f) {
+                pulse(self, h != 0, touchStrength, .045f);
+#ifdef HOLSTER_GAME_TEST
+                log(h ? "TEST touch pulse right" : "TEST touch pulse left", entered[h]);
+#endif
+            }
         }
         return ok;
     }
@@ -521,12 +538,19 @@ bool identify() {
            !std::memcmp(host + 0x80b0f4, "\x88\x86\x2c\x01\0\0", 6);
 }
 template <int B> bool connect(unsigned rva) {
-    auto slot = reinterpret_cast<void **>(host + rva) + 6;
+    auto table = reinterpret_cast<void **>(host + rva);
+    auto slot = table + 6;
     auto before = *slot;
     DWORD old, ignored;
     if (!executable(before) || !VirtualProtect(slot, 4, PAGE_READWRITE, &old))
         return false;
     Input<B>::next = reinterpret_cast<Poll>(before);
+    // 1.1.8 uses these pulse methods (or their jump thunks) on its XR and VR backends.
+    if (table[28] == host + (B == 0 ? 0x45c0 : 0x275d9) ||
+        table[28] == host + (B == 0 ? 0x81d8c0 : 0x808680))
+        Input<B>::pulse = reinterpret_cast<Pulse>(table[28]);
+    else
+        log(B == 0 ? "touch_haptics_unavailable_openxr" : "touch_haptics_unavailable_openvr");
     bool ok =
         InterlockedCompareExchangePointer(slot, reinterpret_cast<void *>(Input<B>::poll), before) == before;
     VirtualProtect(slot, 4, old, &ignored);
@@ -619,6 +643,8 @@ void reset() {
     std::lock_guard guard(inputMutex);
     hands[0] = {};
     hands[1] = {};
+    touches[0] = {};
+    touches[1] = {};
     stamp = 0;
 }
 #ifdef HOLSTER_GAME_TEST
@@ -647,7 +673,7 @@ void __cdecl message(Message *m) {
     if (!attempted) {
         attempted = true;
         installed = inputs && compileScripts() && install();
-        log(installed ? "ready 1.1.8-r4" : "inactive (host or script mismatch)");
+        log(installed ? "ready 1.1.8-r5" : "inactive (host or script mismatch)");
     }
     if (!installed)
         return;
@@ -686,7 +712,15 @@ void __cdecl message(Message *m) {
     for (int h = 0; h < 2; ++h) {
         bool occupied = (host[0x1744d05] && at<int>(host, 0x1240ed8) == h) ||
                         (host[0x1744dd4] && at<int>(host, 0x1744dd8) == h);
-        int slot = play && !occupied && pc ? fn<int(__cdecl *)(Ptr, int)>(0x23cbd0)(pc, h) : -1;
+        int nearest = play && pc ? fn<int(__cdecl *)(Ptr, int)>(0x23cbd0)(pc, h) : -1;
+        {
+            std::lock_guard guard(inputMutex);
+            if (play && pc)
+                touches[h].locate(slotOK(nearest) ? nearest : -1, GetTickCount());
+            else
+                touches[h] = {};
+        }
+        int slot = occupied ? -1 : nearest;
         hovering[h] = alternateAllowed(slot) ? now : 0;
         int label = alternateAllowed(slot) && raw(h, false) ? slot : -1;
         if (label >= 0 && label != announced[h])
@@ -706,10 +740,13 @@ extern "C" __declspec(dllexport) int AdvancedHolsterFormV1(int hand, int slot) {
 extern "C" __declspec(dllexport) bool NVSEPlugin_Query(const NVSE *n, Info *info) {
     if (!n || !info)
         return false;
-    *info = {1, "TTWVR Advanced Holsters", 1010804};
+    *info = {1, "TTWVR Advanced Holsters", 1010805};
     return !n->editor && n->runtime == 0x040020d0;
 }
 extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSE *n) {
+    int strength = static_cast<int>(GetPrivateProfileIntA("Haptics", "TouchStrength", 65,
+        ".\\Data\\NVSE\\Plugins\\TTWVRAdvancedHolsters.ini"));
+    touchStrength = (strength < 0 ? 0 : strength > 100 ? 100 : strength) / 100.f;
     scripts = static_cast<Scripts *>(n->query(6));
     auto messaging = static_cast<Messages *>(n->query(2));
     return scripts && scripts->compile && messaging && messaging->listen(n->handle(), "NVSE", message);

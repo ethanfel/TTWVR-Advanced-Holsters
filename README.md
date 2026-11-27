@@ -5,8 +5,8 @@ Carry two items in the same body holster in Tale of Two Realities VR. For exampl
 ## Install
 
 1. Set up Tale of Two Realities VR **1.1.8**, xNVSE and JIP LN NVSE.
-2. Install the main ZIP in Mod Organizer 2 and enable it. [Download Advanced Holsters](https://github.com/ethanfel/TTWVR-Advanced-Holsters/releases/download/v1.1.8-r4/TTWVR-Advanced-Holsters-1.1.8-r4.zip)
-3. **Only if you use Field Lights 1.1.8 r12**, install the flare patch below Field Lights in MO2’s left pane so its DLL wins. Keep Field Lights and its ESP enabled. The patch shows **1.1.8.2** in MO2. [Download the Field Lights r12 patch](https://github.com/ethanfel/TTWVR-Advanced-Holsters/releases/download/v1.1.8-r4/TTWVR-Advanced-Holsters-Field-Lights-r12.zip)
+2. Install the main ZIP in Mod Organizer 2 and enable it. [Download Advanced Holsters](https://github.com/ethanfel/TTWVR-Advanced-Holsters/releases/download/v1.1.8-r5/TTWVR-Advanced-Holsters-1.1.8-r5.zip)
+3. **Only if you use Field Lights 1.1.8 r12**, install the flare patch below Field Lights in MO2’s left pane so its DLL wins. Keep Field Lights and its ESP enabled. The patch shows **1.1.8.2** in MO2. [Download the Field Lights r12 patch](https://github.com/ethanfel/TTWVR-Advanced-Holsters/releases/download/v1.1.8-r5/TTWVR-Advanced-Holsters-Field-Lights-r12.zip)
 
 ## Set up a holster
 
@@ -16,6 +16,8 @@ Assign the first item to a numbered favorite and enable its body holster in TTWV
 | --- | --- |
 | Main item | Grip the holster and pull away. |
 | Alternate item | Hold trigger on the drawing hand, grip the holster, then pull away. |
+
+Each hand gets a short vibration when it reaches an enabled body holster, including while carrying an item back. Adjust `TouchStrength` (0–100, default 65) in `NVSE/Plugins/TTWVRAdvancedHolsters.ini`. Set it to 0 to turn the vibration off.
 
 For a canteen and flares together, assign **Vault 13 Canteen (Drink)** from Weapons as the main favorite and **R-3 Flares** as ALT on the same slot. Carry the original Vault 13 canteen and capped road flares.
 
