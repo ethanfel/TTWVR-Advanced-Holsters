@@ -1,0 +1,82 @@
+int showPanel
+int reservedSlot
+ref item
+begin Function {showPanel reservedSlot}
+ if IsComponentLoaded "InventoryMenu/TTWVRAltHolsters" == 0
+  if showPanel == 0
+   return
+  endif
+  InjectUIXML "InventoryMenu" "Data/Menus/Prefabs/TTWVRHolsters/bank.xml"
+ endif
+ if IsComponentLoaded "InventoryMenu/TTWVRAltHolsters" == 0
+  return
+ endif
+ SetUIFloat "InventoryMenu/TTWVRAltHolsters/visible" showPanel
+ if showPanel
+  let item := player.AuxVarGetRef "_AdvancedHolster1"
+  if reservedSlot == 1
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot1/string" "1  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot1/string" "1  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot1/string" "1  Empty"
+  endif
+  let item := player.AuxVarGetRef "_AdvancedHolster2"
+  if reservedSlot == 2
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot2/string" "2  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot2/string" "2  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot2/string" "2  Empty"
+  endif
+  let item := player.AuxVarGetRef "_AdvancedHolster3"
+  if reservedSlot == 3
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot3/string" "3  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot3/string" "3  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot3/string" "3  Empty"
+  endif
+  let item := player.AuxVarGetRef "_AdvancedHolster4"
+  if reservedSlot == 4
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot4/string" "4  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot4/string" "4  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot4/string" "4  Empty"
+  endif
+  let item := player.AuxVarGetRef "_AdvancedHolster5"
+  if reservedSlot == 5
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot5/string" "5  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot5/string" "5  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot5/string" "5  Empty"
+  endif
+  let item := player.AuxVarGetRef "_AdvancedHolster6"
+  if reservedSlot == 6
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot6/string" "6  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot6/string" "6  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot6/string" "6  Empty"
+  endif
+  let item := player.AuxVarGetRef "_AdvancedHolster7"
+  if reservedSlot == 7
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot7/string" "7  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot7/string" "7  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot7/string" "7  Empty"
+  endif
+  let item := player.AuxVarGetRef "_AdvancedHolster8"
+  if reservedSlot == 8
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot8/string" "8  Reserved for bobby pins"
+  elseif eval item
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot8/string" "8  %n" item
+  else
+   SetUIStringAlt "InventoryMenu/TTWVRAltHolsters/Slot8/string" "8  Empty"
+  endif
+ endif
+ SetFunctionValue 1
+end
