@@ -189,3 +189,104 @@ void exercise(Ptr pc) {
     log("TEST PASS save reload clear", slot, at<unsigned>(primary.form, 12));
     phase = 2;
 }
+
+// The runner drives an actual simulated trigger while Fallout's InventoryMenu is open.
+void exercisePauseWheel(Ptr pc, bool inventory) {
+    static int phase{}, slot{-1};
+    static std::string originalLabel, originalIcon;
+    static std::array<Ptr, 8> originals{}, previousAlts{};
+    static Ptr selected{};
+    if (!pc || phase < 0)
+        return;
+    auto fail = [&](const char *why) { log(why, slot); phase = -1; };
+    if (!phase) {
+        for (int i = 0; i < 8; ++i)
+            if (at<unsigned>(forms[i], 12) == 0x433c)
+                slot = i;
+        if (slot < 0)
+            return;
+        phase = 1;
+        return;
+    }
+    if (!inventory)
+        return;
+    auto menu = at<Ptr>(reinterpret_cast<void *>(0x11d9ea4));
+    if (!menu)
+        return;
+    auto wheel = reinterpret_cast<PauseWheel *>(menu + 0xe8);
+    Ptr tile = wheel->slots[slot];
+    if (!tile || !wheel->tile)
+        return;
+    using Trait = unsigned(__cdecl *)(const char *);
+    static const auto icon = reinterpret_cast<Trait>(0xa01860)("_HotKeyIcon");
+    if (phase == 1) {
+        reinterpret_cast<void(__thiscall *)(PauseWheel *, bool)>(0x701760)(wheel, true);
+        reinterpret_cast<void(__thiscall *)(PauseWheel *, int)>(0x701e00)(wheel, slot);
+        originalLabel = tileText(tile, tileString);
+        originalIcon = tileText(tile, icon);
+        if (originalLabel.empty() || originalIcon.empty())
+            return fail("TEST FAIL no main-slot name or icon");
+        log("TEST WHEEL hold trigger", slot);
+        phase = 2;
+    } else if (phase == 2 && pauseBank.root) {
+        reinterpret_cast<void(__thiscall *)(PauseWheel *, int)>(0x701e00)(wheel, slot);
+        std::string alternate = tileText(tile, tileString);
+        if (auto out = std::fopen("TTWVRAdvancedHolsters.log", "a")) {
+            std::fprintf(out, "TEST WHEEL main=[%s][%s] alternate=[%s][%s] caption=[%s]\n",
+                         originalLabel.c_str(), originalIcon.c_str(), alternate.c_str(),
+                         tileText(tile, icon), tileText(wheel->tile, wheel->selectedTextTrait));
+            std::fclose(out);
+        }
+        if (alternate.find(nameOf(forms[slot])) == std::string::npos ||
+            alternate != tileText(wheel->tile, wheel->selectedTextTrait) ||
+            !*tileText(tile, icon) || originalIcon == tileText(tile, icon))
+            return fail("TEST FAIL alternate wheel tile or caption");
+        log("TEST WHEEL release trigger", slot);
+        phase = 3;
+    } else if (phase == 3 && !pauseBank.root) {
+        reinterpret_cast<void(__thiscall *)(PauseWheel *, int)>(0x701e00)(wheel, slot);
+        if (originalLabel != tileText(tile, tileString) || originalIcon != tileText(tile, icon) ||
+            originalLabel != tileText(wheel->tile, wheel->selectedTextTrait))
+            return fail("TEST FAIL regular wheel did not return");
+        reinterpret_cast<void(__thiscall *)(PauseWheel *, bool)>(0x701760)(wheel, false);
+        // Start the assignment with the favorites wheel closed, as the player would.
+        for (int i = 0; i < 8; ++i) {
+            SlotItem native{};
+            fn<Resolve>(0x6929)(pc, i, &native);
+            originals[i] = native.form;
+        }
+        previousAlts = forms;
+        log("TEST WHEEL restored regular icons and caption", slot);
+        phase = 4;
+    } else if (phase == 4) {
+        selected = at<Ptr>(at<Ptr>(reinterpret_cast<void *>(0x11d9ea8)), 8);
+        if (!supported(selected) || isKitItem(selected))
+            return;
+        log("TEST WHEEL assign with Hotkey", -1, at<unsigned>(selected, 12));
+        phase = 5;
+    } else if (phase == 5 && reinterpret_cast<bool(__thiscall *)(PauseWheel *)>(0x701740)(wheel)) {
+        log("TEST WHEEL hotkey is open", slot);
+        phase = 6;
+    } else if (phase == 6 && pauseBank.root) {
+        log("TEST WHEEL alternate is visible", slot);
+        phase = 7;
+    } else if (phase >= 5 && forms != previousAlts) {
+        int changes = 0;
+        for (int i = 0; i < 8; ++i) {
+            SlotItem native{};
+            fn<Resolve>(0x6929)(pc, i, &native);
+            if (native.form != originals[i])
+                return fail("TEST FAIL alternate changed primary");
+            if (forms[i] != previousAlts[i]) {
+                if (forms[i] != selected || !alternateAllowed(i))
+                    return fail("TEST FAIL wrong alternate");
+                ++changes;
+                slot = i;
+            }
+        }
+        if (changes != 1)
+            return fail("TEST FAIL multiple assignments");
+        log("TEST PASS native wheel display switch and controller assignment", slot, at<unsigned>(selected, 12));
+        phase = -1;
+    }
+}

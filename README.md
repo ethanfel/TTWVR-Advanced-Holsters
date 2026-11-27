@@ -5,12 +5,12 @@ Carry two items in the same body holster in Tale of Two Realities VR. For exampl
 ## Install
 
 1. Set up Tale of Two Realities VR **1.1.8**, xNVSE and JIP LN NVSE.
-2. Install the main ZIP in Mod Organizer 2 and enable it. [Download Advanced Holsters](https://github.com/ethanfel/TTWVR-Advanced-Holsters/releases/download/v1.1.8-r2/TTWVR-Advanced-Holsters-1.1.8-r2.zip)
+2. Install the main ZIP in Mod Organizer 2 and enable it. [Download Advanced Holsters](https://github.com/ethanfel/TTWVR-Advanced-Holsters/releases/download/v1.1.8-r3/TTWVR-Advanced-Holsters-1.1.8-r3.zip)
 3. **Only if you use Field Lights 1.1.8 r12**, install the flare patch below Field Lights in MO2’s left pane so its DLL wins. Keep Field Lights and its ESP enabled. Assign **R-3 Flares** in the favorite picker. [Download the Field Lights r12 patch](https://github.com/ethanfel/TTWVR-Advanced-Holsters/releases/download/v1.1.8-r2/TTWVR-Advanced-Holsters-Field-Lights-r12.zip)
 
 ## Set up a holster
 
-Assign the first item to a numbered favorite and enable its body holster in TTWVR. In WristBoy or PauseBoy, select the second item, open the favorite picker, hold a trigger and confirm the same number. Assigning that alternate again clears it. Alternates are saved with your character.
+Assign the first item to a numbered favorite and enable its body holster in TTWVR. In PauseBoy, highlight the second item in **Items**. Hold **Hotkey** as usual and squeeze a trigger to switch the same wheel to **ALT**. Choose a direction and release the direction to assign the item. Keep the trigger held until you confirm. In WristBoy, use the same trigger modifier in the regular favorite picker. Assigning that alternate again clears it. Alternates are saved with your character.
 
 | | Draw |
 | --- | --- |

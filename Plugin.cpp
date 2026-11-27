@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include "Controls.h"
 
 namespace {
@@ -53,12 +54,11 @@ std::atomic<bool> ready{};
 std::array<Ptr, 8> forms{}; // Game-thread records only. Never retain an inventory stack across frames.
 std::array<std::atomic<unsigned>, 8> publishedForms{};
 std::array<void *, 8> readers{}, writers{}, erasers{};
-void *modeQuery{}, *flareQuery{}, *panelScript{};
+void *modeQuery{}, *flareQuery{};
 void *kitQuery{}, *kitSlotQuery{};
 Ptr kitToken{};
 std::atomic<int> kitSlot{-1};
 unsigned revision{};
-bool panelVisible{};
 Ptr flareToken{};
 using FlareProvider = bool(__cdecl *)();
 FlareProvider flareProvider{};
@@ -181,14 +181,7 @@ begin Function {token}
   let slot += 1
  loop
 end)");
-    if (auto file = std::fopen("Data\\NVSE\\user_defined_functions\\TTWVRHolsters\\Panel.txt", "rb")) {
-        char body[8192]{};
-        auto size = std::fread(body, 1, sizeof(body) - 1, file);
-        std::fclose(file);
-        if (size && size < sizeof(body) - 1)
-            panelScript = scripts->compile(body);
-    }
-    return modeQuery && flareQuery && kitQuery && kitSlotQuery && panelScript;
+    return modeQuery && flareQuery && kitQuery && kitSlotQuery;
 }
 void refresh() {
     for (unsigned i = 0; i < forms.size(); ++i) {
@@ -366,9 +359,108 @@ template <int Site> void __fastcall pause(Ptr wheel, void *, Ptr entry) {
     Ptr selected = at<Ptr>(entry, 8);
     if (menuModifier() && at<unsigned char>(wheel, 0x24) && slotOK(slot) && !isKitItem(selected)) {
         bind(slot, selected);
+        wheel[0x24] = 0; // The native commit consumes the highlighted selection once.
         return;
     }
     pauseNext[Site](wheel, entry);
+}
+const char *inventoryIcon(Ptr form) {
+    auto image = form ? reinterpret_cast<Ptr(__cdecl *)(Ptr)>(0x479430)(form) : nullptr;
+    return image ? reinterpret_cast<const char *(__cdecl *)(Ptr)>(0x479540)(image) : nullptr;
+}
+
+// Native InventoryMenu::hotKeyWheel. The HUD and WristBoy use different wheels.
+struct PauseWheel {
+    Ptr tile, slots[8];
+    unsigned char hasSelection, padding[3];
+    int lastSlot;
+    unsigned selectedSlotTrait, selectedTextTrait;
+};
+static_assert(sizeof(PauseWheel) == 0x34);
+constexpr unsigned tileString = 0xfc4;
+using GetString = const char *(__thiscall *)(Ptr, unsigned);
+using SetString = void(__thiscall *)(Ptr, unsigned, const char *, bool);
+using GetFloat = float(__thiscall *)(Ptr, unsigned);
+using SetInt = void(__thiscall *)(Ptr, unsigned, int);
+const char *tileText(Ptr tile, unsigned trait) {
+    auto text = reinterpret_cast<GetString>(0xa011f0)(tile, trait);
+    return text ? text : "";
+}
+void setTileText(Ptr tile, unsigned trait, const char *text) {
+    reinterpret_cast<SetString>(0xa01350)(tile, trait, text, true);
+}
+struct SlotFace {
+    std::string label, icon;
+    int assigned{};
+};
+struct PauseBank {
+    Ptr root{};
+    unsigned revision{};
+    std::array<SlotFace, 8> main, alt;
+} pauseBank;
+
+void updatePauseWheel(bool inPauseInventory) {
+    auto menu = at<Ptr>(reinterpret_cast<void *>(0x11d9ea4));
+    auto wheel = menu ? reinterpret_cast<PauseWheel *>(menu + 0xe8) : nullptr;
+    if (pauseBank.root && (!wheel || pauseBank.root != wheel->tile))
+        pauseBank = {};
+    if (!wheel || !wheel->tile)
+        return;
+    bool visible = inPauseInventory &&
+                   reinterpret_cast<bool(__thiscall *)(PauseWheel *)>(0x701740)(wheel);
+    Ptr selectedEntry = at<Ptr>(reinterpret_cast<void *>(0x11d9ea8));
+    bool alternate = visible && menuModifier() && !isKitItem(at<Ptr>(selectedEntry, 8));
+    if (!alternate && !pauseBank.root)
+        return;
+
+    using Trait = unsigned(__cdecl *)(const char *);
+    static const auto icon = reinterpret_cast<Trait>(0xa01860)("_HotKeyIcon");
+    static const auto assigned = reinterpret_cast<Trait>(0xa01860)("_HotKeyAssigned");
+    bool entering = !pauseBank.root;
+    bool changed = entering || revision != pauseBank.revision;
+    auto getFloat = reinterpret_cast<GetFloat>(0xa011b0);
+    auto setInt = reinterpret_cast<SetInt>(0x700320);
+    for (int slot = 0; slot < 8; ++slot) {
+        Ptr tile = wheel->slots[slot];
+        if (!tile) // Some menu layouts use this position for ammo switching.
+            continue;
+        if (entering)
+            pauseBank.main[slot] = {tileText(tile, tileString), tileText(tile, icon),
+                                    int(getFloat(tile, assigned))};
+        if (alternate && changed) {
+            bool reserved = !alternateAllowed(slot);
+            Ptr form = reserved ? kitToken : forms[slot];
+            auto path = inventoryIcon(form);
+            auto &face = pauseBank.alt[slot];
+            face.label = std::string("ALT  ") + (reserved ? "Reserved for bobby pins" : nameOf(form));
+            face.icon = path && *path ? std::string("Interface\\Icons\\") + path : "";
+            face.assigned = !face.icon.empty();
+        }
+        const auto &face = alternate ? pauseBank.alt[slot] : pauseBank.main[slot];
+        // Fallout can repopulate an open wheel after a confirmation.
+        if (face.label != tileText(tile, tileString))
+            setTileText(tile, tileString, face.label.c_str());
+        if (face.icon != tileText(tile, icon))
+            setTileText(tile, icon, face.icon.c_str());
+        if (face.assigned != int(getFloat(tile, assigned)))
+            setInt(tile, assigned, face.assigned);
+    }
+    if (!alternate) {
+        // Re-read current regular favorites, including changes made by another addon.
+        reinterpret_cast<void(__thiscall *)(PauseWheel *)>(0x7017b0)(wheel);
+    }
+    int highlight = int(getFloat(wheel->tile, wheel->selectedSlotTrait));
+    Ptr highlighted = slotOK(highlight) ? wheel->slots[highlight] : nullptr;
+    const char *caption = highlighted ? tileText(highlighted, tileString) :
+                          alternate ? "Alternate holsters" : "";
+    if (std::strcmp(caption, tileText(wheel->tile, wheel->selectedTextTrait)))
+        setTileText(wheel->tile, wheel->selectedTextTrait, caption);
+    if (alternate) {
+        pauseBank.root = wheel->tile;
+        pauseBank.revision = revision;
+    } else {
+        pauseBank = {};
+    }
 }
 using Preview = void(__cdecl *)(Ptr, int, char *, unsigned *);
 void __cdecl preview(Ptr pc, int slot, char *name, unsigned *icon) {
@@ -386,10 +478,7 @@ void __cdecl preview(Ptr pc, int slot, char *name, unsigned *icon) {
     std::memset(icon, 0, 12);
     if (!form)
         return;
-    auto image = reinterpret_cast<Ptr(__cdecl *)(Ptr)>(0x479430)(form);
-    if (!image)
-        return;
-    auto path = reinterpret_cast<const char *(__cdecl *)(Ptr)>(0x479540)(image);
+    auto path = inventoryIcon(form);
     if (!path || !*path)
         return;
     char full[300];
@@ -503,7 +592,7 @@ void reset() {
     kitSlot = -1;
     for (auto &id : publishedForms)
         id = 0;
-    panelVisible = false;
+    pauseBank = {};
     ++revision;
     hovering[0] = 0;
     hovering[1] = 0;
@@ -539,7 +628,7 @@ void __cdecl message(Message *m) {
     if (!attempted) {
         attempted = true;
         installed = inputs && compileScripts() && install();
-        log(installed ? "ready 1.1.8-r2" : "inactive (host or script mismatch)");
+        log(installed ? "ready 1.1.8-r3" : "inactive (host or script mismatch)");
     }
     if (!installed)
         return;
@@ -554,7 +643,6 @@ void __cdecl message(Message *m) {
         return;
     polled = now;
     auto mode = call(modeQuery);
-    static unsigned shownRevision{};
     bool inInventory = mode.type == 1 && mode.number == 1002;
     static DWORD lastKitCheck{};
     static bool wasEditing{};
@@ -564,21 +652,16 @@ void __cdecl message(Message *m) {
         lastKitCheck = now;
     }
     wasEditing = editing;
-    bool show = inInventory && menuModifier() && !host[0x1456e05];
-    if (show && (!panelVisible || shownRevision != revision)) {
-        panelVisible = call(panelScript, 1, kitSlot.load() + 1).number == 1;
-        shownRevision = revision;
-    } else if (!show && panelVisible) {
-        if (inInventory)
-            call(panelScript, 0, 0);
-        panelVisible = false;
-    }
+    updatePauseWheel(inInventory && !host[0x1456e05]);
     bool play = mode.type == 1 && (mode.number == 0 || mode.number == 1004) && !host[0x1456e05] &&
                 !host[0x1244008] && !host[0x1244018];
     Ptr pc = at<Ptr>(reinterpret_cast<void *>(0x11dea3c));
 #ifdef HOLSTER_GAME_TEST
+    static const bool checkWheel = GetFileAttributesA("Data\\HolsterWheelQA.flag") != INVALID_FILE_ATTRIBUTES;
     if (play)
         exercise(pc);
+    if (checkWheel)
+        exercisePauseWheel(pc, inInventory);
 #endif
     static int announced[2]{-1, -1};
     for (int h = 0; h < 2; ++h) {
@@ -604,7 +687,7 @@ extern "C" __declspec(dllexport) int AdvancedHolsterFormV1(int hand, int slot) {
 extern "C" __declspec(dllexport) bool NVSEPlugin_Query(const NVSE *n, Info *info) {
     if (!n || !info)
         return false;
-    *info = {1, "TTWVR Advanced Holsters", 1010802};
+    *info = {1, "TTWVR Advanced Holsters", 1010803};
     return !n->editor && n->runtime == 0x040020d0;
 }
 extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSE *n) {
